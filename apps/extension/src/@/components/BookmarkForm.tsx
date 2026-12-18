@@ -32,6 +32,10 @@ import { toast } from "../../hooks/useToast.ts";
 import { Toaster } from "./ui/Toaster.tsx";
 import { getCollections } from "../lib/actions/collections.ts";
 import { getShouldUseTagSearch, getTags } from "../lib/actions/tags.ts";
+import {
+  getPageSuggestion,
+  SuggestedCollection,
+} from "../lib/actions/suggestions.ts";
 import { ExternalLink } from "lucide-react";
 import { Checkbox } from "./ui/CheckBox.tsx";
 import { Label } from "./ui/Label.tsx";
@@ -39,6 +43,11 @@ import { Label } from "./ui/Label.tsx";
 // The popup is torn down every time it loses focus, so remember whether the
 // user had the extra options expanded and bring them back that way.
 const MORE_OPTIONS_KEY = "lw_more_options_open";
+
+// "Travel / Estonia" rather than the whole path, whose top levels are
+// usually the same for every suggestion and would push the rest out of view.
+const shortPath = (collection: SuggestedCollection) =>
+  collection.path.split(" / ").slice(-2).join(" / ");
 
 const BookmarkForm = () => {
   const [openOptions, setOpenOptions] = useState<boolean>(false);
@@ -49,6 +58,8 @@ const BookmarkForm = () => {
 
   const [isConfigured, setIsConfigured] = useState(false);
   const [isDuplicate, setIsDuplicate] = useState(false);
+  // What the user chose themselves; a suggestion arriving later keeps it.
+  const [picked, setPicked] = useState({ collection: false, tags: false });
 
   const [config, setConfig] = useState<{
     baseUrl: string;
@@ -246,6 +257,53 @@ const BookmarkForm = () => {
     );
   }, [tagsData]);
 
+  // LinkVault suggests where to file the page, in about 5 seconds.
+  const {
+    data: suggestion,
+    isLoading: loadingSuggestion,
+    error: suggestionError,
+  } = useQuery({
+    queryKey: ["page-suggestion", config?.baseUrl, tabInfo?.url],
+    queryFn: async () =>
+      await getPageSuggestion(
+        config?.baseUrl as string,
+        config?.apiKey as string,
+        tabInfo?.url as string,
+        tabInfo?.title ?? ""
+      ),
+    enabled: isConfigured && !!tabInfo?.url,
+    staleTime: Infinity,
+    retry: false,
+  });
+
+  // Until the user picks, the first collection and the likely tags.
+  useEffect(() => {
+    if (!suggestion) return;
+    const first = suggestion.collections[0];
+    if (first && !picked.collection) {
+      form.setValue("collection", { id: first.id, name: first.name });
+    }
+    if (!picked.tags) {
+      form.setValue(
+        "tags",
+        suggestion.tags
+          .filter((tag) => tag.sure)
+          .map(({ id, name }) => ({ id, name }))
+      );
+    }
+  }, [suggestion, picked.collection, picked.tags, form]);
+
+  const selectedTags = form.watch("tags") ?? [];
+  const toggleTag = (tag: { id: number; name: string }) => {
+    setPicked((p) => ({ ...p, tags: true }));
+    form.setValue(
+      "tags",
+      selectedTags.some((t) => t.id === tag.id)
+        ? selectedTags.filter((t) => t.id !== tag.id)
+        : [...selectedTags, tag]
+    );
+  };
+
   return (
     <div>
       <Form {...form}>
@@ -266,17 +324,87 @@ const BookmarkForm = () => {
                 <FormLabel>Collection</FormLabel>
                 <CollectionInput
                   value={field.value}
-                  onChange={field.onChange}
+                  onChange={(collection) => {
+                    setPicked((p) => ({ ...p, collection: true }));
+                    field.onChange(collection);
+                  }}
                   collections={collections}
                   isLoading={loadingCollections}
                   open={openCollections}
                   onOpenChange={setOpenCollections}
                   fullScreen={!openOptions}
                 />
+                {loadingSuggestion && (
+                  <p className="text-xs text-neutral-500">
+                    Finding where to file it...
+                  </p>
+                )}
+                {suggestionError && (
+                  <p className="text-xs text-neutral-500">
+                    No suggestions:{" "}
+                    {suggestionError instanceof AxiosError
+                      ? (suggestionError.response?.data?.response ??
+                        suggestionError.message)
+                      : suggestionError.message}
+                  </p>
+                )}
+                {suggestion && suggestion.collections.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {suggestion.collections.map((collection) => (
+                      <Button
+                        key={collection.id}
+                        type="button"
+                        size="sm"
+                        variant={
+                          field.value?.id === collection.id
+                            ? "default"
+                            : "outline"
+                        }
+                        className="h-7 max-w-full px-2 text-xs"
+                        title={collection.path}
+                        onClick={() => {
+                          setPicked((p) => ({ ...p, collection: true }));
+                          field.onChange({
+                            id: collection.id,
+                            name: collection.name,
+                          });
+                        }}
+                      >
+                        <span className="truncate">
+                          {shortPath(collection)}
+                        </span>
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 <FormMessage />
               </FormItem>
             )}
           />
+
+          {suggestion && suggestion.tags.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Suggested tags</p>
+              <div className="flex flex-wrap gap-1">
+                {suggestion.tags.map((tag) => (
+                  <Button
+                    key={tag.id}
+                    type="button"
+                    size="sm"
+                    variant={
+                      selectedTags.some((t) => t.id === tag.id)
+                        ? "default"
+                        : "outline"
+                    }
+                    className="h-7 px-2 text-xs"
+                    onClick={() => toggleTag({ id: tag.id, name: tag.name })}
+                  >
+                    {tag.name}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {!openOptions && (
             <Label className="flex items-center gap-2 w-fit cursor-pointer">
@@ -315,7 +443,10 @@ const BookmarkForm = () => {
                       />
                     ) : (
                       <TagInput
-                        onChange={field.onChange}
+                        onChange={(value) => {
+                          setPicked((p) => ({ ...p, tags: true }));
+                          field.onChange(value);
+                        }}
                         value={field.value ?? []}
                         tags={tags}
                         hasNextPage={hasNextPage}
