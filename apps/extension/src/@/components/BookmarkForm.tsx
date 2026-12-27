@@ -311,7 +311,14 @@ const BookmarkForm = () => {
           onSubmit={handleSubmit((e) => onSubmit(e))}
           className="py-1 space-y-5"
         >
-          {collectionError ? (
+          {collectionError instanceof AxiosError &&
+          collectionError.response?.status === 401 ? (
+            <p className="text-red-600">
+              The server didn't accept the extension's sign-in (
+              {collectionError.response.data?.response ?? "401"}). Sign in again
+              in the extension's options.
+            </p>
+          ) : collectionError ? (
             <p className="text-red-600">
               There was an error, please make sure the website is available.
             </p>
