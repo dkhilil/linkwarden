@@ -105,8 +105,19 @@ test.describe("Popup", () => {
       .click();
     await expect(options).toHaveText(["Reading", "Articles"]);
 
+    // A match whose sub-collections don't match shows its branch closed
+    const search = popup.getByPlaceholder("Search Collection...");
+    await search.fill("Articles");
+    await expect(options).toHaveText(["Reading", "Articles"]);
+    await expect(
+      options.filter({ hasText: "Reading" }).getByRole("button")
+    ).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      options.filter({ hasText: "Articles" }).getByRole("button")
+    ).toHaveAttribute("aria-expanded", "false");
+
     // A search shows the match under its parents
-    await popup.getByPlaceholder("Search Collection...").fill("Long");
+    await search.fill("Long");
     await expect(options).toHaveText(["Reading", "Articles", "Long reads"]);
     const option = popup.getByRole("option", { name: /Long reads$/ });
     await expect(option).toHaveAttribute(

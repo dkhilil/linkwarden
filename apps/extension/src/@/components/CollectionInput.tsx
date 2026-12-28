@@ -10,6 +10,7 @@ import {
   ancestorIds,
   buildTree,
   matchesSearch,
+  searchOpenIds,
   visibleRows,
 } from "../lib/collectionTree.ts";
 
@@ -59,6 +60,11 @@ export default function CollectionInput({
   const rows = useMemo(
     () => visibleRows(tree, expanded, search),
     [tree, expanded, search]
+  );
+
+  const searchOpen = useMemo(
+    () => (searching ? searchOpenIds(rows) : null),
+    [searching, rows]
   );
 
   const toggle = (id: number) =>
@@ -155,7 +161,9 @@ export default function CollectionInput({
           className="w-full overflow-y-auto p-1 text-foreground"
         >
           {rows.map((collection, index) => {
-            const branchOpen = searching || expanded.has(collection.id);
+            const branchOpen = searchOpen
+              ? searchOpen.has(collection.id)
+              : expanded.has(collection.id);
 
             return (
               <div
