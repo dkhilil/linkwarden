@@ -512,7 +512,8 @@ const BookmarkForm = () => {
             </>
           )}
 
-          <div className="flex justify-between items-center">
+          {/* Stays in view while the form scrolls under it. */}
+          <div className="flex justify-between items-center sticky bottom-0 z-10 bg-background py-2">
             <Button
               variant="ghost"
               type="button"
