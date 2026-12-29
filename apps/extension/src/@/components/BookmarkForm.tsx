@@ -309,7 +309,7 @@ const BookmarkForm = () => {
       <Form {...form}>
         <form
           onSubmit={handleSubmit((e) => onSubmit(e))}
-          className="py-1 space-y-5"
+          className="pt-1 space-y-5"
         >
           {collectionError instanceof AxiosError &&
           collectionError.response?.status === 401 ? (
@@ -512,41 +512,47 @@ const BookmarkForm = () => {
             </>
           )}
 
-          {/* Stays in view while the form scrolls under it. */}
-          <div className="flex justify-between items-center sticky bottom-0 z-10 bg-background py-2">
-            <Button
-              variant="ghost"
-              type="button"
-              onClick={handleOptionsToggle}
-            >
-              {openOptions ? "Hide" : "More"} Options
-            </Button>
-
-            <Button disabled={isPending} type="submit">
-              Save
-            </Button>
-          </div>
-
-          {isDuplicate && (
-            <div className="w-fit ml-auto">
-              <a
-                className="text-muted text-xs font-bold text-zinc-600 dark:text-zinc-400 hover:underline cursor-pointer"
-                onClick={(e) => {
-                  e.preventDefault();
-                  window.open(
-                    config?.baseUrl +
-                      "/search?q=" +
-                      encodeURIComponent(`url:${tabInfo?.url}`),
-                    "_blank"
-                  );
-                  window.close();
-                }}
+          {/* Stays in view while the form scrolls under it. It is the form's
+              last child and the form has no bottom padding: a sticky element
+              can't go below its parent's content box, so anything after it
+              would lift it off the popup's bottom edge at the end of the
+              scroll. */}
+          <div className="sticky bottom-0 z-10 bg-background py-2 space-y-1">
+            <div className="flex justify-between items-center">
+              <Button
+                variant="ghost"
+                type="button"
+                onClick={handleOptionsToggle}
               >
-                Note: You've already saved this link{" "}
-                <ExternalLink size={16} className="inline-block mb-1" />
-              </a>
+                {openOptions ? "Hide" : "More"} Options
+              </Button>
+
+              <Button disabled={isPending} type="submit">
+                Save
+              </Button>
             </div>
-          )}
+
+            {isDuplicate && (
+              <div className="w-fit ml-auto">
+                <a
+                  className="text-muted text-xs font-bold text-zinc-600 dark:text-zinc-400 hover:underline cursor-pointer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    window.open(
+                      config?.baseUrl +
+                        "/search?q=" +
+                        encodeURIComponent(`url:${tabInfo?.url}`),
+                      "_blank"
+                    );
+                    window.close();
+                  }}
+                >
+                  Note: You've already saved this link{" "}
+                  <ExternalLink size={16} className="inline-block mb-1" />
+                </a>
+              </div>
+            )}
+          </div>
         </form>
       </Form>
       <Toaster />
