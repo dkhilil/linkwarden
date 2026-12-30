@@ -84,9 +84,8 @@ function App() {
           </div>
         ) : (
           <>
-            {/* The suggestions can make the form taller than the popup; it
-                scrolls, with room at the sides for the fields' focus rings. */}
-            <div className="min-h-0 overflow-y-auto -mx-1 px-1">
+            {/* Shrinks to the popup's height so the form's fields scroll. */}
+            <div className="flex flex-col min-h-0">
               <BookmarkForm />
             </div>
             <NotConfigured

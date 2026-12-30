@@ -36,7 +36,7 @@ import {
   getPageSuggestion,
   SuggestedCollection,
 } from "../lib/actions/suggestions.ts";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Sparkles } from "lucide-react";
 import { Checkbox } from "./ui/CheckBox.tsx";
 import { Label } from "./ui/Label.tsx";
 
@@ -58,7 +58,7 @@ const BookmarkForm = () => {
 
   const [isConfigured, setIsConfigured] = useState(false);
   const [isDuplicate, setIsDuplicate] = useState(false);
-  // What the user chose themselves; a suggestion arriving later keeps it.
+  // What the user chose themselves; a suggestion asked for later keeps it.
   const [picked, setPicked] = useState({ collection: false, tags: false });
 
   const [config, setConfig] = useState<{
@@ -257,23 +257,22 @@ const BookmarkForm = () => {
     );
   }, [tagsData]);
 
+  // On the user's request, as each one is a paid call to a chat model:
   // LinkVault suggests where to file the page, in about 5 seconds.
   const {
+    mutate: suggest,
     data: suggestion,
-    isLoading: loadingSuggestion,
-    error: suggestionError,
-  } = useQuery({
-    queryKey: ["page-suggestion", config?.baseUrl, tabInfo?.url],
-    queryFn: async () =>
+    isPending: loadingSuggestion,
+    isError: suggestionFailed,
+    isSuccess: suggestionDone,
+  } = useMutation({
+    mutationFn: async () =>
       await getPageSuggestion(
         config?.baseUrl as string,
         config?.apiKey as string,
         tabInfo?.url as string,
         tabInfo?.title ?? ""
       ),
-    enabled: isConfigured && !!tabInfo?.url,
-    staleTime: Infinity,
-    retry: false,
   });
 
   // Until the user picks, the first collection and the likely tags.
@@ -305,219 +304,227 @@ const BookmarkForm = () => {
   };
 
   return (
-    <div>
+    <div className="flex flex-col min-h-0">
       <Form {...form}>
         <form
           onSubmit={handleSubmit((e) => onSubmit(e))}
-          className="pt-1 space-y-5"
+          className="flex flex-col min-h-0"
         >
-          {collectionError instanceof AxiosError &&
-          collectionError.response?.status === 401 ? (
-            <p className="text-red-600">
-              The server didn't accept the extension's sign-in (
-              {collectionError.response.data?.response ?? "401"}). Sign in again
-              in the extension's options.
-            </p>
-          ) : collectionError ? (
-            <p className="text-red-600">
-              There was an error, please make sure the website is available.
-            </p>
-          ) : null}
-          <FormField
-            control={control}
-            name="collection"
-            render={({ field }) => (
-              <FormItem className={`my-2`}>
-                <FormLabel>Collection</FormLabel>
-                <CollectionInput
-                  value={field.value}
-                  onChange={(collection) => {
-                    setPicked((p) => ({ ...p, collection: true }));
-                    field.onChange(collection);
-                  }}
-                  collections={collections}
-                  isLoading={loadingCollections}
-                  open={openCollections}
-                  onOpenChange={setOpenCollections}
-                  fullScreen={!openOptions}
-                />
-                {loadingSuggestion && (
-                  <p className="text-xs text-neutral-500">
-                    Finding where to file it...
-                  </p>
-                )}
-                {suggestionError && (
-                  <p className="text-xs text-neutral-500">
-                    No suggestions:{" "}
-                    {suggestionError instanceof AxiosError
-                      ? (suggestionError.response?.data?.response ??
-                        suggestionError.message)
-                      : suggestionError.message}
-                  </p>
-                )}
-                {suggestion && suggestion.collections.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {suggestion.collections.map((collection) => (
-                      <Button
-                        key={collection.id}
-                        type="button"
-                        size="sm"
-                        variant={
-                          field.value?.id === collection.id
-                            ? "default"
-                            : "outline"
-                        }
-                        className="h-7 max-w-full px-2 text-xs"
-                        title={collection.path}
-                        onClick={() => {
-                          setPicked((p) => ({ ...p, collection: true }));
-                          field.onChange({
-                            id: collection.id,
-                            name: collection.name,
-                          });
-                        }}
-                      >
-                        <span className="truncate">
-                          {shortPath(collection)}
-                        </span>
-                      </Button>
-                    ))}
-                  </div>
-                )}
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          {suggestion && suggestion.tags.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-sm font-medium">Suggested tags</p>
-              <div className="flex flex-wrap gap-1">
-                {suggestion.tags.map((tag) => (
+          {/* Only the fields scroll, with room at the sides for their focus
+              rings; the buttons below stay at the popup's bottom. */}
+          <div className="min-h-0 overflow-y-auto -mx-1 px-1 pt-1 pb-1 space-y-5">
+            {collectionError instanceof AxiosError &&
+            collectionError.response?.status === 401 ? (
+              <p className="text-red-600">
+                The server didn't accept the extension's sign-in (
+                {collectionError.response.data?.response ?? "401"}). Sign in
+                again in the extension's options.
+              </p>
+            ) : collectionError ? (
+              <p className="text-red-600">
+                There was an error, please make sure the website is available.
+              </p>
+            ) : null}
+            <FormField
+              control={control}
+              name="collection"
+              render={({ field }) => (
+                <FormItem className={`my-2`}>
+                  <FormLabel>Collection</FormLabel>
+                  <CollectionInput
+                    value={field.value}
+                    onChange={(collection) => {
+                      setPicked((p) => ({ ...p, collection: true }));
+                      field.onChange(collection);
+                    }}
+                    collections={collections}
+                    isLoading={loadingCollections}
+                    open={openCollections}
+                    onOpenChange={setOpenCollections}
+                    fullScreen={!openOptions}
+                  />
                   <Button
-                    key={tag.id}
                     type="button"
                     size="sm"
-                    variant={
-                      selectedTags.some((t) => t.id === tag.id)
-                        ? "default"
-                        : "outline"
+                    variant="outline"
+                    className="h-7 px-2 text-xs gap-1"
+                    disabled={
+                      loadingSuggestion || !isConfigured || !tabInfo?.url
                     }
-                    className="h-7 px-2 text-xs"
-                    onClick={() => toggleTag({ id: tag.id, name: tag.name })}
+                    onClick={() => suggest()}
                   >
-                    {tag.name}
+                    <Sparkles size={14} />
+                    {loadingSuggestion ? "Finding a collection…" : "Suggest"}
                   </Button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {!openOptions && (
-            <Label className="flex items-center gap-2 w-fit cursor-pointer">
-              <Checkbox
-                checked={uploadImage}
-                onCheckedChange={handleCheckedChange}
-              />
-              Upload image from browser
-            </Label>
-          )}
-
-          {openOptions && (
-            <>
-              {tagsError ? <p>There was an error...</p> : null}
-              <FormField
-                control={control}
-                name="tags"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Tags</FormLabel>
-                    {loadingTags ? (
-                      <TagInput
-                        onChange={field.onChange}
-                        value={[{ name: "Loading tags..." }]}
-                        tags={[{ id: 1, name: "Loading tags..." }]}
-                        hasNextPage={false}
-                        isFetchingNextPage={false}
-                      />
-                    ) : tagsError ? (
-                      <TagInput
-                        onChange={field.onChange}
-                        value={[{ name: "Not found" }]}
-                        tags={[{ id: 1, name: "Not found" }]}
-                        hasNextPage={false}
-                        isFetchingNextPage={false}
-                      />
-                    ) : (
-                      <TagInput
-                        onChange={(value) => {
-                          setPicked((p) => ({ ...p, tags: true }));
-                          field.onChange(value);
-                        }}
-                        value={field.value ?? []}
-                        tags={tags}
-                        hasNextPage={hasNextPage}
-                        isFetchingNextPage={isFetchingNextPage}
-                        onSearchChange={setTagSearch}
-                        onReachEnd={() => {
-                          if (!hasNextPage || isFetchingNextPage) return;
-                          void fetchNextPage();
-                        }}
-                      />
-                    )}
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={control}
-                name="name"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Name</FormLabel>
-                    <FormControl>
-                      <Input placeholder="Google..." {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={control}
-                name="description"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Description</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        placeholder="Description..."
-                        className="resize-none"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {openOptions && (
-                <Label className="flex items-center gap-2 w-fit cursor-pointer">
-                  <Checkbox
-                    checked={uploadImage}
-                    onCheckedChange={handleCheckedChange}
-                  />
-                  Upload image from browser
-                </Label>
+                  {suggestionFailed && (
+                    <p className="text-xs text-neutral-500">
+                      No suggestions right now; try again later.
+                    </p>
+                  )}
+                  {suggestionDone && !suggestion?.collections.length && (
+                    <p className="text-xs text-neutral-500">
+                      No suggestions for this link.
+                    </p>
+                  )}
+                  {suggestion && suggestion.collections.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {suggestion.collections.map((collection) => (
+                        <Button
+                          key={collection.id}
+                          type="button"
+                          size="sm"
+                          variant={
+                            field.value?.id === collection.id
+                              ? "default"
+                              : "outline"
+                          }
+                          className="h-7 max-w-full px-2 text-xs"
+                          title={collection.path}
+                          onClick={() => {
+                            setPicked((p) => ({ ...p, collection: true }));
+                            field.onChange({
+                              id: collection.id,
+                              name: collection.name,
+                            });
+                          }}
+                        >
+                          <span className="truncate">
+                            {shortPath(collection)}
+                          </span>
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                  <FormMessage />
+                </FormItem>
               )}
-            </>
-          )}
+            />
 
-          {/* Stays in view while the form scrolls under it. It is the form's
-              last child and the form has no bottom padding: a sticky element
-              can't go below its parent's content box, so anything after it
-              would lift it off the popup's bottom edge at the end of the
-              scroll. */}
-          <div className="sticky bottom-0 z-10 bg-background py-2 space-y-1">
+            {suggestion && suggestion.tags.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-sm font-medium">Suggested tags</p>
+                <div className="flex flex-wrap gap-1">
+                  {suggestion.tags.map((tag) => (
+                    <Button
+                      key={tag.id}
+                      type="button"
+                      size="sm"
+                      variant={
+                        selectedTags.some((t) => t.id === tag.id)
+                          ? "default"
+                          : "outline"
+                      }
+                      className="h-7 px-2 text-xs"
+                      onClick={() => toggleTag({ id: tag.id, name: tag.name })}
+                    >
+                      {tag.name}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!openOptions && (
+              <Label className="flex items-center gap-2 w-fit cursor-pointer">
+                <Checkbox
+                  checked={uploadImage}
+                  onCheckedChange={handleCheckedChange}
+                />
+                Upload image from browser
+              </Label>
+            )}
+
+            {openOptions && (
+              <>
+                {tagsError ? <p>There was an error...</p> : null}
+                <FormField
+                  control={control}
+                  name="tags"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Tags</FormLabel>
+                      {loadingTags ? (
+                        <TagInput
+                          onChange={field.onChange}
+                          value={[{ name: "Loading tags..." }]}
+                          tags={[{ id: 1, name: "Loading tags..." }]}
+                          hasNextPage={false}
+                          isFetchingNextPage={false}
+                        />
+                      ) : tagsError ? (
+                        <TagInput
+                          onChange={field.onChange}
+                          value={[{ name: "Not found" }]}
+                          tags={[{ id: 1, name: "Not found" }]}
+                          hasNextPage={false}
+                          isFetchingNextPage={false}
+                        />
+                      ) : (
+                        <TagInput
+                          onChange={(value) => {
+                            setPicked((p) => ({ ...p, tags: true }));
+                            field.onChange(value);
+                          }}
+                          value={field.value ?? []}
+                          tags={tags}
+                          hasNextPage={hasNextPage}
+                          isFetchingNextPage={isFetchingNextPage}
+                          onSearchChange={setTagSearch}
+                          onReachEnd={() => {
+                            if (!hasNextPage || isFetchingNextPage) return;
+                            void fetchNextPage();
+                          }}
+                        />
+                      )}
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={control}
+                  name="name"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Name</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Google..." {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={control}
+                  name="description"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Description</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          placeholder="Description..."
+                          className="resize-none"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                {openOptions && (
+                  <Label className="flex items-center gap-2 w-fit cursor-pointer">
+                    <Checkbox
+                      checked={uploadImage}
+                      onCheckedChange={handleCheckedChange}
+                    />
+                    Upload image from browser
+                  </Label>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="shrink-0 mt-4 py-2 space-y-1">
             <div className="flex justify-between items-center">
               <Button
                 variant="ghost"
